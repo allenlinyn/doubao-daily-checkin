@@ -151,8 +151,11 @@ class CheckinClient:
             if keyword.lower() in lowered:
                 return AUTH_FAILED, f"Cookie 可能已失效（命中关键词：{keyword}）"
 
+        # 严格判定：HTTP 2xx 只说明请求被服务端接受了，业务层照样可能失败
+        # （活动未开始、风控拒绝、会话失效但接口仍回 200）。必须命中上面任何一条
+        # 成功规则才算过，否则一律判失败，让 Actions 飘红，杜绝"绿着但没签到"。
         if 200 <= http_status < 300:
-            return SUCCESS, "签到请求返回 2xx（未配置关键词，按成功处理）"
+            return FAILED, "签到返回 2xx 但未命中成功规则（未见 code=0 或成功关键词），按失败处理"
 
         return FAILED, f"签到失败，HTTP {http_status}"
 

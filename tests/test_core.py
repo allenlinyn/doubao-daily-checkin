@@ -54,9 +54,10 @@ class TestClassify(unittest.TestCase):
         status, _ = make_client()._classify(200, '{"message":"请完成验证"}')
         self.assertEqual(status, RISK)
 
-    def test_plain_2xx_is_success(self):
+    def test_plain_2xx_without_rules_is_failed(self):
+        # 2xx 不等于签到成功：没配任何成功规则时必须判失败，不能假绿
         status, _ = make_client()._classify(204, "")
-        self.assertEqual(status, SUCCESS)
+        self.assertEqual(status, FAILED)
 
     def test_500_is_failed(self):
         status, _ = make_client()._classify(500, "internal error")
@@ -70,7 +71,7 @@ class TestClassify(unittest.TestCase):
     def test_json_path_not_match(self):
         client = make_client(success_json_path=["data.checkin_status=1"])
         status, _ = client._classify(200, '{"data":{"checkin_status":0},"msg":"ok"}')
-        self.assertEqual(status, SUCCESS)  # 落到 2xx 兜底
+        self.assertEqual(status, FAILED)  # 2xx 但未命中规则 → 判失败
         self.assertEqual(client._classify(400, '{"data":{"checkin_status":0}}')[0], FAILED)
 
 
