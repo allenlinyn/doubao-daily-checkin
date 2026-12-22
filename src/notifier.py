@@ -111,6 +111,54 @@ def _bark(title: str, body: str) -> None:
         raise RuntimeError(f"HTTP {response.status}: {response.text[:200]}")
 
 
+WXPUSHER_API = "https://wxpusher.zjiecode.com/api/send/message"
+
+
+def _wxpusher(title: str, body: str) -> None:
+    """WxPusher 微信推送（wxpusher.zjiecode.com）。
+
+    需要 WXPUSHER_APP_TOKEN，外加接收人 WXPUSHER_UIDS（逗号分隔）
+    或订阅主题 WXPUSHER_TOPIC_IDS（适合多人收同一条）。
+    """
+    app_token = _get("WXPUSHER_APP_TOKEN", "DOUBAO_WXPUSHER_TOKEN")
+    uids = _get("WXPUSHER_UIDS", "DOUBAO_WXPUSHER_UIDS")
+    topics = _get("WXPUSHER_TOPIC_IDS")
+    if not app_token:
+        raise RuntimeError("缺少 WXPUSHER_APP_TOKEN")
+    if not (uids or topics):
+        raise RuntimeError("缺少 WXPUSHER_UIDS 或 WXPUSHER_TOPIC_IDS")
+
+    payload = {
+        "appToken": app_token,
+        "content": f"## {title}\n\n{body}",
+        "summary": title[:99],
+        "contentType": 3,  # 3 = markdown
+    }
+    if uids:
+        payload["uids"] = [u.strip() for u in uids.replace("，", ",").split(",") if u.strip()]
+    if topics:
+        ids = [int(t) for t in topics.replace("，", ",").split(",") if t.strip().isdigit()]
+        if ids:
+            payload["topicIds"] = ids
+
+    response = http.request(
+        "POST",
+        WXPUSHER_API,
+        headers={"Content-Type": "application/json"},
+        body=json.dumps(payload, ensure_ascii=False),
+        timeout=TIMEOUT,
+    )
+    if not response.ok:
+        raise RuntimeError(f"HTTP {response.status}: {response.text[:200]}")
+    try:
+        result = json.loads(response.text)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"返回不是 JSON：{response.text[:200]}") from exc
+    # WxPusher 约定：code 1000 才是受理成功（1001=appToken 错，1002=无有效接收人）
+    if result.get("code") != 1000:
+        raise RuntimeError(f"code={result.get('code')} msg={result.get('msg')}")
+
+
 def _webhook(title: str, body: str) -> None:
     url = _get("CUSTOM_WEBHOOK", "WEBHOOK_URL")
     if not url:
@@ -123,6 +171,7 @@ CHANNELS = {
     "wecom": _wecom,
     "telegram": _telegram,
     "bark": _bark,
+    "wxpusher": _wxpusher,
     "webhook": _webhook,
 }
 

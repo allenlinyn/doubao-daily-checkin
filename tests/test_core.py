@@ -138,3 +138,10 @@ class TestNotifyMessage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestNotifyChannels(unittest.TestCase):
+    def test_wxpusher_channel_registered(self):
+        from src.notifier import CHANNELS
+
+        self.assertIn("wxpusher", CHANNELS)

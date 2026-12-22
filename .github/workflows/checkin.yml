@@ -58,4 +58,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           BARK_URL: ${{ secrets.BARK_URL }}
           CUSTOM_WEBHOOK: ${{ secrets.CUSTOM_WEBHOOK }}
+          # WxPusher 微信推送：appToken + 接收人 UID
+          WXPUSHER_APP_TOKEN: ${{ secrets.WXPUSHER_APP_TOKEN }}
+          WXPUSHER_UIDS: ${{ secrets.WXPUSHER_UIDS }}
         run: python main.py ${{ inputs.dry_run && '--dry-run' || '' }}

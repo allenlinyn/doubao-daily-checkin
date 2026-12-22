@@ -34,7 +34,7 @@
 | 🔁 幂等 | 「今日已签到」被识别为成功，跑两次也不会报错、不会重复领 |
 | 🧠 智能判定 | 关键词 + JSON 字段双重判定，兼容接口返回 `\u7b7e\u5230` 转义中文 |
 | 🛡️ 凭据安全 | Cookie 只存 GitHub Secrets，日志全程脱敏，仓库里不存在任何明文 |
-| 📮 多渠道通知 | Server 酱 / 企业微信机器人 / Telegram / Bark / 自定义 Webhook |
+| 📮 多渠道通知 | WxPusher（微信）/ Server 酱 / 企业微信机器人 / Telegram / Bark / 自定义 Webhook |
 | 🧪 可测试 | 28 项单元 + 端到端测试，本地起假接口就能验证整条链路 |
 | 🔧 配置驱动 | 接口地址、请求体、判定关键词全部走环境变量，官方改版改配置即可，不用改代码 |
 | 🩺 保活机制 | 每月自动心跳提交，避免公开仓库 60 天无活动导致定时任务被暂停 |
@@ -137,12 +137,14 @@
 
 | 变量 | 说明 |
 | --- | --- |
-| `DOUBAO_NOTIFY` | 通道列表，逗号分隔：`serverchan,wecom,telegram,bark,webhook` |
+| `DOUBAO_NOTIFY` | 通道列表，逗号分隔：`wxpusher,serverchan,wecom,telegram,bark,webhook` |
 | `DOUBAO_NOTIFY_ON_ALREADY` | 设为 `1` 时，即使今天已签到也发通知（默认不发，避免噪音） |
 | `SERVERCHAN_KEY` | Server 酱 SendKey |
 | `WECOM_WEBHOOK` | 企业微信群机器人 Webhook 完整地址 |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Telegram 机器人 |
 | `BARK_URL` | Bark 推送地址，形如 `https://api.day.app/你的key` |
+| `WXPUSHER_APP_TOKEN` | WxPusher 应用的 appToken（[后台](https://wxpusher.zjiecode.com/admin/)创建应用后拿到） |
+| `WXPUSHER_UIDS` | WxPusher 接收人 UID，多个用逗号分隔；也可改用 `WXPUSHER_TOPIC_IDS` 发到订阅主题 |
 | `CUSTOM_WEBHOOK` | 自定义接收端，会 POST `{"title": ..., "content": ...}` |
 
 不配 `DOUBAO_NOTIFY` 就完全不发通知，静默运行。
@@ -215,7 +217,7 @@ doubao-daily-checkin/
 │   ├── config.py                # 环境变量 → 配置对象，含校验
 │   ├── client.py                # 签到请求 + 结果判定 + 重试
 │   ├── http.py                  # 极简 HTTP 客户端（标准库）
-│   ├── notifier.py              # 五种通知通道
+│   ├── notifier.py              # 六种通知通道
 │   └── logger.py                # 日志 + 脱敏 + Actions 分组
 ├── tools/
 │   └── capture-snippet.js       # 浏览器控制台抓包脚本
