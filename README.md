@@ -143,8 +143,8 @@
 | `WECOM_WEBHOOK` | 企业微信群机器人 Webhook 完整地址 |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Telegram 机器人 |
 | `BARK_URL` | Bark 推送地址，形如 `https://api.day.app/你的key` |
-| `WXPUSHER_APP_TOKEN` | WxPusher 应用的 appToken（[后台](https://wxpusher.zjiecode.com/admin/)创建应用后拿到） |
-| `WXPUSHER_UIDS` | WxPusher 接收人 UID，多个用逗号分隔；也可改用 `WXPUSHER_TOPIC_IDS` 发到订阅主题 |
+| `WXPUSHER_SPT` | **推荐**。极简推送的个人令牌（App「我的 → SPT」复制），只填这一个就能收到消息，无需建应用；多个用逗号分隔 |
+| `WXPUSHER_APP_TOKEN` / `WXPUSHER_UIDS` | 标准推送方式（建应用拿 appToken，再配接收人 UID）；配了 SPT 就不用这一组 |
 | `CUSTOM_WEBHOOK` | 自定义接收端，会 POST `{"title": ..., "content": ...}` |
 
 不配 `DOUBAO_NOTIFY` 就完全不发通知，静默运行。

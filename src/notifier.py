@@ -112,38 +112,44 @@ def _bark(title: str, body: str) -> None:
 
 
 WXPUSHER_API = "https://wxpusher.zjiecode.com/api/send/message"
+WXPUSHER_SIMPLE_API = "https://wxpusher.zjiecode.com/api/send/message/simple-push"
 
 
 def _wxpusher(title: str, body: str) -> None:
-    """WxPusher 微信推送（wxpusher.zjiecode.com）。
+    """WxPusher 微信/多端推送（wxpusher.zjiecode.com）。
 
-    需要 WXPUSHER_APP_TOKEN，外加接收人 WXPUSHER_UIDS（逗号分隔）
-    或订阅主题 WXPUSHER_TOPIC_IDS（适合多人收同一条）。
+    两种接入方式，按配置自动选择：
+    1. 极简推送：只需 WXPUSHER_SPT（个人推送令牌，手机「我的 → SPT」里拿），
+       不建应用、不要 UID，多个令牌用逗号分隔；
+    2. 标准推送：WXPUSHER_APP_TOKEN + WXPUSHER_UIDS（或 WXPUSHER_TOPIC_IDS）。
     """
+    spt = _get("WXPUSHER_SPT", "DOUBAO_WXPUSHER_SPT")
     app_token = _get("WXPUSHER_APP_TOKEN", "DOUBAO_WXPUSHER_TOKEN")
     uids = _get("WXPUSHER_UIDS", "DOUBAO_WXPUSHER_UIDS")
     topics = _get("WXPUSHER_TOPIC_IDS")
-    if not app_token:
-        raise RuntimeError("缺少 WXPUSHER_APP_TOKEN")
-    if not (uids or topics):
-        raise RuntimeError("缺少 WXPUSHER_UIDS 或 WXPUSHER_TOPIC_IDS")
 
-    payload = {
-        "appToken": app_token,
-        "content": f"## {title}\n\n{body}",
-        "summary": title[:99],
-        "contentType": 3,  # 3 = markdown
-    }
-    if uids:
-        payload["uids"] = [u.strip() for u in uids.replace("，", ",").split(",") if u.strip()]
-    if topics:
-        ids = [int(t) for t in topics.replace("，", ",").split(",") if t.strip().isdigit()]
-        if ids:
-            payload["topicIds"] = ids
+    content = f"## {title}\n\n{body}"
+    summary = title[:99]
+
+    if spt:
+        tokens = [x.strip() for x in spt.replace("，", ",").split(",") if x.strip()]
+        url = WXPUSHER_SIMPLE_API
+        payload = {"sptList": tokens, "content": content, "summary": summary, "contentType": 3}
+    elif app_token and (uids or topics):
+        url = WXPUSHER_API
+        payload = {"appToken": app_token, "content": content, "summary": summary, "contentType": 3}
+        if uids:
+            payload["uids"] = [x.strip() for x in uids.replace("，", ",").split(",") if x.strip()]
+        if topics:
+            ids = [int(t) for t in topics.replace("，", ",").split(",") if t.strip().isdigit()]
+            if ids:
+                payload["topicIds"] = ids
+    else:
+        raise RuntimeError("缺少 WXPUSHER_SPT，或 WXPUSHER_APP_TOKEN + WXPUSHER_UIDS")
 
     response = http.request(
         "POST",
-        WXPUSHER_API,
+        url,
         headers={"Content-Type": "application/json"},
         body=json.dumps(payload, ensure_ascii=False),
         timeout=TIMEOUT,
@@ -154,7 +160,7 @@ def _wxpusher(title: str, body: str) -> None:
         result = json.loads(response.text)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"返回不是 JSON：{response.text[:200]}") from exc
-    # WxPusher 约定：code 1000 才是受理成功（1001=appToken 错，1002=无有效接收人）
+    # WxPusher 约定：code 1000 才是创建发送任务成功
     if result.get("code") != 1000:
         raise RuntimeError(f"code={result.get('code')} msg={result.get('msg')}")
 
