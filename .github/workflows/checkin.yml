@@ -3,12 +3,10 @@ name: 每日自动签到
 on:
   schedule:
     # GitHub Actions 的 cron 用 UTC 时间
-    # 04:05 UTC = 北京 12:05。放白天是实测结论：北京时间 02:00~07:15 请求接口一律返回
-    # 710010702「系统错误」（要等客户端当天活跃后接口才正常），白天各个点都能签。
-    - cron: "5 4 * * *" # 主签到：北京 12:05
-    # 兜底一次：GitHub 的定时任务常晚几个小时，放在白天窗口里就算被拖到下午也还能签
-    # 脚本本身是幂等的，已签到会识别成成功，不会重复领也不会报错
-    - cron: "5 6 * * *" # 兜底重试：北京 14:05
+    # 04:05 UTC = 北京 12:05。这条只是备用线路：主线路是豆包云端定时任务每天 18:05
+    # 调 workflow_dispatch 触发（GitHub 自带 cron 排队延迟常达 5~7 小时，不可控）。
+    # 只保留一条 cron，避免一天被签两次、推两次通知。
+    - cron: "5 4 * * *" # 备用：北京 12:05
   workflow_dispatch:
     inputs:
       dry_run:
@@ -18,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: doubao-checkin
@@ -37,7 +36,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: 检查今天是否已签到
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python tools/schedule_guard.py
+
       - name: 执行签到
+        if: steps.guard.outputs.skip != 'true'
         env:
           # ---- 必填 ----
           DOUBAO_COOKIE: ${{ secrets.DOUBAO_COOKIE }}
