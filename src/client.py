@@ -349,13 +349,16 @@ class CheckinClient:
             logger.debug(f"HTTP {response.status} → {status}", body=snippet[:200])
 
             # 710010702 还有一次机会：换成带 biz_params 的旧载荷再撞一次
-            if status == FAILED and SIGNIN_CLOSED in text and not switched:
-                alt = self._alternate_body()
+            if status == FAILED and SIGNIN_CLOSED in text:
+                alt = self._alternate_body() if not switched else None
                 if alt is not None:
                     switched = True
                     body = alt
                     logger.info("命中 710010702，改用带 biz_params 的旧载荷再试一次")
                     continue
+                # 710010702 属于「活动页 SDK 签名缺失」，纯 HTTP 多撞只会叠加风控风险，不再重试
+                logger.warn("710010702 需官方活动页 / 客户端 SDK 签名，本轮不再重试")
+                break
             if not self._should_retry(status, response.status):
                 break
             if attempt < self.config.retries:
