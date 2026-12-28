@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -19,8 +20,10 @@ from src.client import (  # noqa: E402
     _check_json_path,
     _dig,
     _extract_amount,
+    _has_checked_in,
 )
 from src.config import Config  # noqa: E402
+from src.http import Response  # noqa: E402
 from src.logger import mask  # noqa: E402
 from src.notifier import build_message  # noqa: E402
 
@@ -145,3 +148,82 @@ class TestNotifyChannels(unittest.TestCase):
         from src.notifier import CHANNELS
 
         self.assertIn("wxpusher", CHANNELS)
+
+
+class TestCampaignFlow(unittest.TestCase):
+    """豆包活动接口：点击上报、旧载荷兜底、失败后按详情复核。"""
+
+    URL = "https://www.doubao.com/alice/ug/campaign/landing/checkin?version_code=20800&aid=497858"
+
+    def make(self, **overrides) -> CheckinClient:
+        config = Config(cookie="sessionid=abc", url=self.URL, body='{"scene":"pc_incentive_task_mvp_v3"}')
+        config.retries = 2
+        config.retry_backoff = 0
+        config.success_json_path = ["code=0"]
+        for key, value in overrides.items():
+            setattr(config, key, value)
+        return CheckinClient(config)
+
+    def test_derive_url_keeps_host_and_query(self):
+        client = self.make()
+        self.assertEqual(
+            client.report_url,
+            "https://www.doubao.com/alice/ug/campaign/landing/report?version_code=20800&aid=497858",
+        )
+        self.assertEqual(
+            client.detail_url,
+            "https://www.doubao.com/alice/ug/campaign/v3/detail/?version_code=20800&aid=497858",
+        )
+
+    def test_has_checked_in_deep_search(self):
+        payload = {"data": {"tasks": [{"campaign_code": "daily_signin", "daily_checkin": {"checked_in_today": True}}]}}
+        self.assertTrue(_has_checked_in(payload))
+        self.assertFalse(_has_checked_in({"data": {"daily_checkin": {"checked_in_today": False}}}))
+
+    def test_report_then_checkin_success(self):
+        calls = []
+
+        def fake_request(method, url, headers=None, body=None, timeout=20.0):
+            calls.append((url, body))
+            if "/campaign/landing/report" in url:
+                return Response(200, '{"code":0}')
+            if "/campaign/v3/detail/" in url:
+                return Response(200, '{"code":0,"data":{}}')
+            return Response(200, '{"code":0,"data":{"checked_in":true,"reward_amount":200}}')
+
+        with patch("src.client.http.request", side_effect=fake_request):
+            result = self.make().run()
+
+        self.assertEqual(result.status, SUCCESS)
+        self.assertTrue("/campaign/landing/report" in calls[0][0])  # 先报点击
+        self.assertIn("daily_signin", calls[0][1])
+
+    def test_signin_closed_then_detail_confirms_already(self):
+        bodies = []
+
+        def fake_request(method, url, headers=None, body=None, timeout=20.0):
+            if "/campaign/landing/report" in url:
+                return Response(200, '{"code":0}')
+            if "/campaign/v3/detail/" in url:
+                return Response(200, '{"code":0,"data":{"daily_checkin":{"checked_in_today":true,"continuous_days":5}}}')
+            bodies.append(body)
+            return Response(200, '{"data":null,"code":710010702,"msg":"系统错误"}')
+
+        with patch("src.client.http.request", side_effect=fake_request):
+            result = self.make().run()
+
+        self.assertEqual(result.status, ALREADY)
+        self.assertIn("biz_params", bodies[1])  # 第二次换成带 biz_params 的旧载荷
+
+    def test_signin_closed_without_confirmation_stays_failed(self):
+        def fake_request(method, url, headers=None, body=None, timeout=20.0):
+            if "/campaign/landing/report" in url:
+                return Response(200, '{"code":0}')
+            if "/campaign/v3/detail/" in url:
+                return Response(200, '{"code":0,"data":{"daily_checkin":{"checked_in_today":false}}}')
+            return Response(200, '{"data":null,"code":710010702,"msg":"系统错误"}')
+
+        with patch("src.client.http.request", side_effect=fake_request):
+            result = self.make().run()
+
+        self.assertEqual(result.status, FAILED)

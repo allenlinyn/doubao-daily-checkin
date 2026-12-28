@@ -14,6 +14,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from . import http, logger
 from .config import Config
@@ -24,6 +25,13 @@ ALREADY = "ALREADY"
 AUTH_FAILED = "AUTH_FAILED"
 RISK = "RISK"
 FAILED = "FAILED"
+
+# 豆包活动接口的固定约定（对照线上前端与社区实测）
+DEFAULT_CAMPAIGN_GROUP = "pc_incentive_task_mvp_v3"
+SIGNIN_CLOSED = "710010702"  # 服务端临时拒绝签到（灰度/风控/时段），接口本身正常
+AUTH_CODES = ("710012001",)  # 登录态失效
+REPORT_PATH = "/alice/ug/campaign/landing/report"
+DETAIL_PATH = "/alice/ug/campaign/v3/detail/"
 
 
 @dataclass
@@ -117,6 +125,20 @@ def _extract_amount(text: str) -> str:
     return ""
 
 
+def _has_checked_in(node: Any, depth: int = 0) -> bool:
+    """在活动详情响应里找 checked_in / checked_in_today 为真的字段。"""
+    if depth > 8 or node is None:
+        return False
+    if isinstance(node, dict):
+        for key in ("checked_in_today", "checked_in", "today_checked"):
+            if node.get(key) is True:
+                return True
+        return any(_has_checked_in(value, depth + 1) for value in node.values())
+    if isinstance(node, list):
+        return any(_has_checked_in(value, depth + 1) for value in node)
+    return False
+
+
 class CheckinClient:
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -151,6 +173,13 @@ class CheckinClient:
             if keyword.lower() in lowered:
                 return AUTH_FAILED, f"Cookie 可能已失效（命中关键词：{keyword}）"
 
+        # 业务码比关键词更可靠：710012001 登录态失效；710010702 服务端临时拒绝签到
+        for code in AUTH_CODES:
+            if code in text:
+                return AUTH_FAILED, f"Cookie 可能已失效（接口返回 {code}）"
+        if SIGNIN_CLOSED in text:
+            return FAILED, f"接口返回 {SIGNIN_CLOSED}（服务端临时拒绝签到，稍后重试）"
+
         # 严格判定：HTTP 2xx 只说明请求被服务端接受了，业务层照样可能失败
         # （活动未开始、风控拒绝、会话失效但接口仍回 200）。必须命中上面任何一条
         # 成功规则才算过，否则一律判失败，让 Actions 飘红，杜绝"绿着但没签到"。
@@ -158,6 +187,108 @@ class CheckinClient:
             return FAILED, "签到返回 2xx 但未命中成功规则（未见 code=0 或成功关键词），按失败处理"
 
         return FAILED, f"签到失败，HTTP {http_status}"
+
+    # ---- 活动接口的前置动作与复核 -------------------------------------
+
+    def _group_code(self) -> str:
+        """从签到请求体里取活动组代码（body 形如 {"scene": "..."}）。"""
+        try:
+            payload = json.loads(self.config.body or "{}")
+        except json.JSONDecodeError:
+            return DEFAULT_CAMPAIGN_GROUP
+        if isinstance(payload, dict):
+            for key in ("scene", "campaign_group_code"):
+                value = payload.get(key)
+                if isinstance(value, str) and value.strip():
+                    return value.strip()
+        return DEFAULT_CAMPAIGN_GROUP
+
+    def _derive_url(self, path: str, override: str) -> str:
+        """复用签到地址的域名与 query 信封参数，只换路径。"""
+        if override:
+            return override
+        parts = urlsplit(self.config.url)
+        return urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
+
+    @property
+    def report_url(self) -> str:
+        return self._derive_url(REPORT_PATH, self.config.report_url)
+
+    @property
+    def detail_url(self) -> str:
+        return self._derive_url(DETAIL_PATH, self.config.detail_url)
+
+    def _campaign_api(self) -> bool:
+        """只有豆包活动接口才做点击上报/详情复核，换成别的地址一律跳过。"""
+        if self.config.report_url or self.config.detail_url:
+            return True
+        return "/alice/ug/campaign/" in self.config.url
+
+    def _report_click(self) -> None:
+        """签到前置：上报一次卡片点击。缺了它签到会被服务端直接拒绝（710010702）。
+
+        上报失败不阻断签到，服务端最多再拒一次。
+        """
+        body = self.config.report_body or json.dumps(
+            {
+                "event_type": "click",
+                "biz_event_name": "daily_signin",
+                "biz_params": {
+                    "campaign_code": "daily_signin",
+                    "campaign_group_code": self._group_code(),
+                },
+                "card_event": {"card_group_id": "", "campaign_code": "daily_signin"},
+            },
+            ensure_ascii=False,
+        )
+        try:
+            response = http.request(
+                method="POST",
+                url=self.report_url,
+                headers=self.config.headers,
+                body=body,
+                timeout=self.config.timeout,
+            )
+            logger.info(f"签到前上报点击完成（HTTP {response.status}）")
+        except ConnectionError as exc:
+            logger.warn(f"签到前上报点击失败（不阻断签到）：{exc}")
+
+    def _alternate_body(self) -> str | None:
+        """旧载荷：带上 biz_params，前端新载荷被拒时作兼容兜底。"""
+        try:
+            payload = json.loads(self.config.body or "{}")
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(payload, dict) or "biz_params" in payload:
+            return None
+        alt = dict(payload)
+        alt["biz_params"] = {
+            "campaign_code": "daily_signin",
+            "campaign_group_code": self._group_code(),
+        }
+        return json.dumps(alt, ensure_ascii=False)
+
+    def _checked_in_today(self) -> bool:
+        """查活动详情：详情说今天已签，就不能判失败。"""
+        body = self.config.detail_body or json.dumps(
+            {"campaign_group_code": self._group_code()}, ensure_ascii=False
+        )
+        try:
+            response = http.request(
+                method="POST",
+                url=self.detail_url,
+                headers=self.config.headers,
+                body=body,
+                timeout=self.config.timeout,
+            )
+        except ConnectionError as exc:
+            logger.warn(f"复核活动详情失败：{exc}")
+            return False
+        try:
+            data = json.loads(_normalize(response.text or ""))
+        except json.JSONDecodeError:
+            return False
+        return _has_checked_in(data)
 
     def _should_retry(self, status: str, http_status: int) -> bool:
         if status in (SUCCESS, ALREADY, AUTH_FAILED):
@@ -169,6 +300,12 @@ class CheckinClient:
         last: CheckinResult | None = None
         started = time.time()
 
+        if self._campaign_api():
+            self._report_click()
+
+        body = self.config.body or ""
+        switched = False
+
         for attempt in range(1, self.config.retries + 1):
             logger.info(f"发起签到请求（第 {attempt}/{self.config.retries} 次）", url=self.config.url)
 
@@ -177,7 +314,7 @@ class CheckinClient:
                     method=self.config.method,
                     url=self.config.url,
                     headers=self.config.headers,
-                    body=self.config.body or None,
+                    body=body or None,
                     timeout=self.config.timeout,
                 )
             except ConnectionError as exc:
@@ -205,6 +342,14 @@ class CheckinClient:
 
             logger.debug(f"HTTP {response.status} → {status}", body=snippet[:200])
 
+            # 710010702 还有一次机会：换成带 biz_params 的旧载荷再撞一次
+            if status == FAILED and SIGNIN_CLOSED in text and not switched:
+                alt = self._alternate_body()
+                if alt is not None:
+                    switched = True
+                    body = alt
+                    logger.info("命中 710010702，改用带 biz_params 的旧载荷再试一次")
+                    continue
             if not self._should_retry(status, response.status):
                 break
             if attempt < self.config.retries:
@@ -213,6 +358,18 @@ class CheckinClient:
 
         assert last is not None
         last.elapsed = time.time() - started
+
+        # 被服务端临时拒绝时复核活动详情：详情说今天已签，就不能判成失败（否则假红、重复告警）
+        if (
+            last.status in (FAILED, RISK)
+            and self.config.verify_detail
+            and self._campaign_api()
+            and self._checked_in_today()
+        ):
+            logger.info("复核活动详情：今天已签到，按成功处理")
+            last.status = ALREADY
+            last.message = "今日已签到（签到接口被拒，但活动详情显示今天已签）"
+
         return last
 
     def _sleep(self, attempt: int) -> None:

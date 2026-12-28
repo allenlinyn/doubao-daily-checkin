@@ -95,6 +95,13 @@ class Config:
     risk_keywords: list = field(default_factory=lambda: list(DEFAULT_RISK_KEYWORDS))
     success_json_path: list = field(default_factory=list)
 
+    # —— 签到前的点击上报 / 失败后的状态复核（豆包活动接口特性）——
+    report_url: str = ""
+    report_body: str = ""
+    detail_url: str = ""
+    detail_body: str = ""
+    verify_detail: bool = True
+
     # —— 通知 ——
     notify_channels: list = field(default_factory=list)
     notify_on_already: bool = False
@@ -162,6 +169,11 @@ def load_config() -> Config:
         auth_keywords=_split_list(_get("DOUBAO_AUTH_KEYWORDS")) or list(DEFAULT_AUTH_KEYWORDS),
         risk_keywords=_split_list(_get("DOUBAO_RISK_KEYWORDS")) or list(DEFAULT_RISK_KEYWORDS),
         success_json_path=_split_list(_get("DOUBAO_SUCCESS_JSON_PATH")),
+        report_url=_get("DOUBAO_REPORT_URL"),
+        report_body=_get("DOUBAO_REPORT_BODY"),
+        detail_url=_get("DOUBAO_DETAIL_URL"),
+        detail_body=_get("DOUBAO_DETAIL_BODY"),
+        verify_detail=_get("DOUBAO_VERIFY_DETAIL", default="1") in {"1", "true", "yes"},
         notify_channels=_split_list(_get("DOUBAO_NOTIFY")),
         notify_on_already=_get("DOUBAO_NOTIFY_ON_ALREADY", default="0") in {"1", "true", "yes"},
     )
