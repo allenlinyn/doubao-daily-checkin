@@ -150,8 +150,37 @@ def main() -> int:
     return emit(result)
 
 
+def push(result: dict) -> None:
+    spt = (os.environ.get("WXPUSHER_SPT") or "").strip()
+    if not spt:
+        return
+    ok = result["status"] in ("claimed", "already")
+    title = ("✅ 豆包签到成功 +400 额度" if ok else "❌ 豆包签到失败")
+    if result["status"] == "already":
+        title = "🔁 豆包今日已签到"
+    content = f"## {title}\n\n{result['status']}：{result['detail']}\n页面截图见运行产物。"
+    payload = {
+        "sptList": [x.strip() for x in spt.replace("，", ",").split(",") if x.strip()],
+        "summary": title[:99],
+        "content": content,
+        "contentType": 3,
+    }
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            "https://wxpusher.zjiecode.com/api/send/message/simple-push",
+            data=json.dumps(payload, ensure_ascii=False).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        resp = json.loads(urllib.request.urlopen(req, timeout=10).read())
+        log(f"推送 code={resp.get('code')} msg={resp.get('msg')}")
+    except Exception as exc:
+        log(f"推送失败：{str(exc)[:120]}")
+
+
 def emit(result: dict) -> int:
     log("RESULT " + json.dumps(result, ensure_ascii=False))
+    push(result)
     return 0 if result["status"] in ("claimed", "already") else 1
 
 

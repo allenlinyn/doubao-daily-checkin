@@ -42,8 +42,31 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python tools/schedule_guard.py
 
-      - name: 执行签到
+      - name: 安装浏览器依赖
         if: steps.guard.outputs.skip != 'true'
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+
+      - name: 浏览器签到（在活动页真实点击，由页面 JS 生成签名）
+        id: browser
+        if: steps.guard.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          DOUBAO_COOKIE: ${{ secrets.DOUBAO_COOKIE }}
+          WXPUSHER_SPT: ${{ secrets.WXPUSHER_SPT }}
+        run: python tools/browser_checkin.py
+
+      - name: 上传页面截图
+        if: always() && steps.guard.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/
+          if-no-files-found: ignore
+
+      - name: 执行签到（接口兜底，仅在浏览器线路失败时）
+        if: steps.guard.outputs.skip != 'true' && steps.browser.outcome == 'failure'
         env:
           # ---- 必填 ----
           DOUBAO_COOKIE: ${{ secrets.DOUBAO_COOKIE }}
