@@ -1,0 +1,26 @@
+name: 只读核对（上游脚本）
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  query:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TZ: Asia/Shanghai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install requests
+      - name: 下载上游单文件脚本
+        run: curl -fsSL https://raw.githubusercontent.com/L0NE-6/DoubaoWork-Daily/main/doubaowork_daily.py -o dw_query.py
+      - name: 只读查询（不提交签到）
+        env:
+          DOUBAOWORK_COOKIE: ${{ secrets.DOUBAO_COOKIE }}
+        run: python dw_query.py --query --no-notify
