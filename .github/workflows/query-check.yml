@@ -8,7 +8,7 @@ on:
         required: true
         default: query
         type: choice
-        options: [query, claim]
+        options: [query, claim, browser]
 
 permissions:
   contents: read
@@ -32,6 +32,21 @@ jobs:
         env:
           DOUBAOWORK_COOKIE: ${{ secrets.DOUBAO_COOKIE }}
         run: python dw_query.py --query --no-notify
+      - name: 浏览器模式（页面内真实点击）
+        if: inputs.mode == 'browser'
+        env:
+          DOUBAOWORK_COOKIE: ${{ secrets.DOUBAO_COOKIE }}
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+          python dw_query.py --browser --no-notify
+      - name: 上传截图
+        if: always() && inputs.mode == 'browser'
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/
+          if-no-files-found: ignore
       - name: 上游脚本提交一次签到
         if: inputs.mode == 'claim'
         env:
