@@ -92,18 +92,28 @@ def main() -> int:
             return emit(result)
 
         clicked = None
+        # 优先精确命中卡片上的「立即签到」按钮：按文本精确匹配、取最深的那个节点，
+        # 滚动到可视区后用真实鼠标事件点击（部分按钮不是 <button>，role 查询拿不到）
         for text in CLICK_TEXTS:
             try:
-                loc = page.get_by_role("button", name=text, exact=False)
-                if loc.count() == 0:
-                    loc = page.get_by_text(text, exact=False)
-                if loc.count() == 0:
+                info = page.evaluate(
+                    """(t) => {
+                        const all = [...document.querySelectorAll('button,div,span,a')];
+                        const hits = all.filter(e => e.textContent.trim() === t && e.offsetParent !== null);
+                        if (!hits.length) return null;
+                        const last = hits[hits.length - 1];
+                        last.scrollIntoView({block: 'center'});
+                        const r = last.getBoundingClientRect();
+                        return {x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height};
+                    }""",
+                    text,
+                )
+                if not info or info["w"] < 20 or info["h"] < 10:
                     continue
-                target = loc.first
-                if target.is_visible():
-                    target.click(timeout=8000)
-                    clicked = text
-                    break
+                page.mouse.click(info["x"], info["y"])
+                clicked = text
+                log(f"点击「{text}」坐标 ({info['x']:.0f},{info['y']:.0f}) 尺寸 {info['w']:.0f}x{info['h']:.0f}")
+                break
             except Exception as exc:
                 log(f"点击「{text}」失败：{str(exc)[:80]}")
                 continue
