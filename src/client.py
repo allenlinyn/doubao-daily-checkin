@@ -284,11 +284,17 @@ class CheckinClient:
         except ConnectionError as exc:
             logger.warn(f"复核活动详情失败：{exc}")
             return False
+        text = _normalize(response.text or "")
+        logger.debug(f"活动详情 HTTP {response.status}", body=text[:300].replace("\n", " "))
         try:
-            data = json.loads(_normalize(response.text or ""))
+            data = json.loads(text)
         except json.JSONDecodeError:
+            logger.warn(f"活动详情不是合法 JSON：{text[:160]}")
             return False
-        return _has_checked_in(data)
+        checked = _has_checked_in(data)
+        if not checked:
+            logger.info(f"活动详情显示今天未签到（HTTP {response.status}，片段 {text[:160]}）")
+        return checked
 
     def _should_retry(self, status: str, http_status: int) -> bool:
         if status in (SUCCESS, ALREADY, AUTH_FAILED):
