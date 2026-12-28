@@ -2,6 +2,13 @@ name: 只读核对（上游脚本）
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "query = 只读；claim = 用上游脚本真提交一次签到"
+        required: true
+        default: query
+        type: choice
+        options: [query, claim]
 
 permissions:
   contents: read
@@ -21,6 +28,13 @@ jobs:
       - name: 下载上游单文件脚本
         run: curl -fsSL https://raw.githubusercontent.com/L0NE-6/DoubaoWork-Daily/main/doubaowork_daily.py -o dw_query.py
       - name: 只读查询（不提交签到）
+        if: inputs.mode == 'query'
         env:
           DOUBAOWORK_COOKIE: ${{ secrets.DOUBAO_COOKIE }}
         run: python dw_query.py --query --no-notify
+      - name: 上游脚本提交一次签到
+        if: inputs.mode == 'claim'
+        env:
+          DOUBAOWORK_COOKIE: ${{ secrets.DOUBAO_COOKIE }}
+          DOUBAOWORK_SEND_AGW_PARAM: "1"
+        run: python dw_query.py --no-notify
