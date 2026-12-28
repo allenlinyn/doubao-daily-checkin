@@ -67,6 +67,17 @@ def main() -> int:
             except Exception:
                 pass
         page = ctx.new_page()
+
+        def on_response(resp):
+            url = resp.url
+            if "/campaign/landing/checkin" in url or "/campaign/landing/report" in url:
+                try:
+                    body = resp.text()[:300]
+                except Exception:
+                    body = "<unreadable>"
+                log(f"[API] {resp.status} {url.split('doubao.com')[-1][:60]} → {body}")
+
+        page.on("response", on_response)
         page.goto(LANDING, wait_until="domcontentloaded", timeout=60000)
         # SPA 需要时间拉活动数据；轮询到出现任务卡片为止
         seen = wait_for_text(page, ("每日签到", "签到", "活动"), 150)
@@ -123,7 +134,9 @@ def main() -> int:
             browser.close()
             return emit(result)
 
-        page.wait_for_timeout(2000)
+        page.wait_for_timeout(1500)
+        shot_mid = f"{SHOTS}/02-{stamp}.png"
+        page.screenshot(path=shot_mid, full_page=False)
         ok = wait_for_text(page, ("签到成功", "已签到", "明日再来", "领取成功"), 60)
         shot2 = f"{SHOTS}/02-{stamp}.png"
         page.screenshot(path=shot2, full_page=True)
